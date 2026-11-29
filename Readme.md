@@ -11,7 +11,7 @@ BSc Software Engineering mission capstone, African Leadership University.
 | API | <https://ksl-cards-production.up.railway.app> (endpoints under `/api/`) |
 | Admin panel | <https://ksl-cards-production.up.railway.app/admin/> |
 | Source code | <https://github.com/erjok2020/ksl-cards> |
-| Demo video | [Final product demo](https://drive.google.com/file/d/1m2F7uvwGJEcMM3wbaxyQ6vuLSil7g9wb/view?usp=drive_link) |
+| Demo video | [Final product demo](https://drive.google.com/file/d/1oWAMM8Xcbt90h6e1_e1Q9cZFyelaSstd/view?usp=sharing) |
 | Report (PDF) | <!-- TODO: path in repo or link --> |
 
 > **Content notice:** the 18 starter signs are generated placeholder clips that show the English word on screen. They are **not KSL signs** and have not been reviewed by Deaf KSL users. The app labels them "Sample clips: not yet reviewed". Replace them with recordings approved by a Deaf KSL reviewer before the app is used for teaching.
