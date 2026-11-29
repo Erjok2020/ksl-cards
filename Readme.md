@@ -5,14 +5,14 @@ An offline-capable Kenyan Sign Language (KSL) learning platform for Deaf and har
 BSc Software Engineering mission capstone, African Leadership University.
 **Author:** Abraham Herjok Mach · **Supervisor:** Pelin Mutanguha
 
-| | |
-| --- | --- |
-| Live app | <https://ksl-cards.vercel.app> |
-| API | <https://ksl-cards-production.up.railway.app> (endpoints under `/api/`) |
-| Admin panel | <https://ksl-cards-production.up.railway.app/admin/> |
-| Source code | <https://github.com/erjok2020/ksl-cards> |
-| Demo video | [Final product demo](https://drive.google.com/file/d/1m2F7uvwGJEcMM3wbaxyQ6vuLSil7g9wb/view?usp=drive_link) |
-| Report (PDF) | <!-- TODO: path in repo or link --> |
+|              |                                                                                                          |
+| ------------ | -------------------------------------------------------------------------------------------------------- |
+| Live app     | <https://ksl-cards.vercel.app>                                                                           |
+| API          | <https://ksl-cards-production.up.railway.app> (endpoints under `/api/`)                                  |
+| Admin panel  | <https://ksl-cards-production.up.railway.app/admin/>                                                     |
+| Source code  | <https://github.com/erjok2020/ksl-cards>                                                                 |
+| Demo video   | [Final product demo](https://drive.google.com/file/d/1oWAMM8Xcbt90h6e1_e1Q9cZFyelaSstd/view?usp=sharing) |
+| Report (PDF) | <!-- TODO: path in repo or link -->                                                                      |
 
 > **Content notice:** the 18 starter signs are generated placeholder clips that show the English word on screen. They are **not KSL signs** and have not been reviewed by Deaf KSL users. The app labels them "Sample clips: not yet reviewed". Replace them with recordings approved by a Deaf KSL reviewer before the app is used for teaching.
 
@@ -45,12 +45,12 @@ Each card shows a short KSL sign video with replay and 0.5× / 0.75× / 1× spee
 
 Every account has one role. Roles are kept separate so the person who films a sign never approves it.
 
-| Role | Can do |
-| --- | --- |
-| **Learner** (default for new accounts) | Browse modules, watch signs, take lesson checks (no timer, pass mark 75%), track progress, download modules for offline use |
-| **Teacher** | Everything a learner can, plus create lessons and upload sign videos (MP4, WebM or iPhone MOV, up to 25 MB). The server compresses each upload. Uploads stay hidden until approved |
-| **Deaf KSL reviewer** | Approve, request a re-recording or reject an upload, with notes. Cannot review their own uploads |
-| **Administrator** | Manage users and roles, reset passwords, upload content, edit the FAQ and policy pages in the Django admin. Accounts made with `createsuperuser` are administrators |
+| Role                                   | Can do                                                                                                                                                                             |
+| -------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Learner** (default for new accounts) | Browse modules, watch signs, take lesson checks (no timer, pass mark 75%), track progress, download modules for offline use                                                        |
+| **Teacher**                            | Everything a learner can, plus create lessons and upload sign videos (MP4, WebM or iPhone MOV, up to 25 MB). The server compresses each upload. Uploads stay hidden until approved |
+| **Deaf KSL reviewer**                  | Approve, request a re-recording or reject an upload, with notes. Cannot review their own uploads                                                                                   |
+| **Administrator**                      | Manage users and roles, reset passwords, upload content, edit the FAQ and policy pages in the Django admin. Accounts made with `createsuperuser` are administrators                |
 
 Every review decision is stored as a `SignReview`, giving an audit trail of who approved what and when. Only approved signs are shown to learners. The FAQ, privacy policy and feedback pages work without signing in. Feedback is anonymous unless the sender opts in.
 
@@ -200,24 +200,24 @@ The dev server reads `frontend/.env.development`, which already points at `http:
 
 **Backend.** These are read from the environment. `settings.py` does not load `.env` files.
 
-| Variable | Default | Purpose |
-| --- | --- | --- |
-| `DJANGO_SECRET_KEY` | insecure development key | Set a long random string in production |
-| `DJANGO_DEBUG` | `False` | `true` for local development only |
-| `DJANGO_ALLOWED_HOSTS` | `localhost,127.0.0.1,[::1]` | Comma-separated hostnames the API answers to |
-| `DJANGO_DB_ENGINE` | `sqlite3` | `sqlite3` or `mysql` |
-| `DJANGO_DB_NAME` / `_USER` / `_PASSWORD` / `_HOST` / `_PORT` | `ksl_cards` / `root` / empty / `127.0.0.1` / `3306` | MySQL connection, used when the engine is `mysql` |
-| `DJANGO_MEDIA_ROOT` | `backend/media` | Where uploaded videos and posters are stored |
-| `JWT_ACCESS_MINUTES` | `60` | Access token lifetime |
-| `JWT_REFRESH_DAYS` | `30` | Refresh token lifetime |
-| `SEED_SAMPLE_LESSONS` | `true` | Docker only. `false` stops the placeholder modules being added on first start |
+| Variable                                                     | Default                                             | Purpose                                                                       |
+| ------------------------------------------------------------ | --------------------------------------------------- | ----------------------------------------------------------------------------- |
+| `DJANGO_SECRET_KEY`                                          | insecure development key                            | Set a long random string in production                                        |
+| `DJANGO_DEBUG`                                               | `False`                                             | `true` for local development only                                             |
+| `DJANGO_ALLOWED_HOSTS`                                       | `localhost,127.0.0.1,[::1]`                         | Comma-separated hostnames the API answers to                                  |
+| `DJANGO_DB_ENGINE`                                           | `sqlite3`                                           | `sqlite3` or `mysql`                                                          |
+| `DJANGO_DB_NAME` / `_USER` / `_PASSWORD` / `_HOST` / `_PORT` | `ksl_cards` / `root` / empty / `127.0.0.1` / `3306` | MySQL connection, used when the engine is `mysql`                             |
+| `DJANGO_MEDIA_ROOT`                                          | `backend/media`                                     | Where uploaded videos and posters are stored                                  |
+| `JWT_ACCESS_MINUTES`                                         | `60`                                                | Access token lifetime                                                         |
+| `JWT_REFRESH_DAYS`                                           | `30`                                                | Refresh token lifetime                                                        |
+| `SEED_SAMPLE_LESSONS`                                        | `true`                                              | Docker only. `false` stops the placeholder modules being added on first start |
 
 **Docker Compose only** (root `.env`): `MYSQL_PASSWORD` and `MYSQL_ROOT_PASSWORD`. Compose passes `MYSQL_PASSWORD` to the API as `DJANGO_DB_PASSWORD`.
 
 **Frontend** (set at build time):
 
-| Variable | Example | Purpose |
-| --- | --- | --- |
+| Variable       | Example                 | Purpose                                                                                  |
+| -------------- | ----------------------- | ---------------------------------------------------------------------------------------- |
 | `VITE_API_URL` | `http://127.0.0.1:8000` | API address, without `/api`. Empty means the same address as the page (the Docker setup) |
 
 `.env` files are listed in `.gitignore`. Never commit one.
@@ -293,26 +293,26 @@ Sign in as a teacher or administrator and open **Manage content → Upload signs
 
 ## API overview
 
-| Endpoint | Who | What |
-| --- | --- | --- |
-| `POST /api/register/`, `POST /api/login/` | anyone | Returns `access`, `refresh` and the user with role |
-| `POST /api/token/refresh/` | anyone | New access token |
-| `GET /api/me/` | signed in | Current user |
-| `POST /api/password/change/` | signed in | Change your own password |
-| `GET /api/lessons/` | signed in | Lessons with approved signs, module, card count, download size |
-| `GET /api/lessons/<id>/cards/` | signed in | Approved cards only |
-| `POST /api/progress/sync/` | signed in | Batch of progress events, de-duplicated by `client_event_id` |
-| `GET /api/progress/me/` | signed in | Your progress |
-| `GET /api/quiz-attempts/`, `POST /api/quiz-attempts/sync/` | signed in | Your lesson-check results |
-| `GET/POST /api/manage/lessons/` | teacher, admin | List or create lessons |
-| `GET/POST /api/manage/cards/` | teacher, admin | List or upload signs |
-| `PATCH/DELETE /api/manage/cards/<id>/` | teacher, admin | Replace a video or fix text (sends it back to review), or delete |
-| `GET /api/reviews/pending/`, `POST /api/cards/<id>/review/` | reviewer | Review queue and decisions |
-| `GET /api/users/`, `PATCH /api/users/<id>/` | admin | Users and roles |
-| `POST /api/users/<id>/reset-password/` | admin | Set a temporary password |
-| `GET /api/faq/`, `GET /api/pages/<slug>/` | anyone | FAQ entries and policy pages |
-| `POST /api/feedback/` | anyone | Feedback, limited to 5 per hour |
-| `GET /media/...` | anyone | Sign videos and posters (supports Range requests) |
+| Endpoint                                                    | Who            | What                                                             |
+| ----------------------------------------------------------- | -------------- | ---------------------------------------------------------------- |
+| `POST /api/register/`, `POST /api/login/`                   | anyone         | Returns `access`, `refresh` and the user with role               |
+| `POST /api/token/refresh/`                                  | anyone         | New access token                                                 |
+| `GET /api/me/`                                              | signed in      | Current user                                                     |
+| `POST /api/password/change/`                                | signed in      | Change your own password                                         |
+| `GET /api/lessons/`                                         | signed in      | Lessons with approved signs, module, card count, download size   |
+| `GET /api/lessons/<id>/cards/`                              | signed in      | Approved cards only                                              |
+| `POST /api/progress/sync/`                                  | signed in      | Batch of progress events, de-duplicated by `client_event_id`     |
+| `GET /api/progress/me/`                                     | signed in      | Your progress                                                    |
+| `GET /api/quiz-attempts/`, `POST /api/quiz-attempts/sync/`  | signed in      | Your lesson-check results                                        |
+| `GET/POST /api/manage/lessons/`                             | teacher, admin | List or create lessons                                           |
+| `GET/POST /api/manage/cards/`                               | teacher, admin | List or upload signs                                             |
+| `PATCH/DELETE /api/manage/cards/<id>/`                      | teacher, admin | Replace a video or fix text (sends it back to review), or delete |
+| `GET /api/reviews/pending/`, `POST /api/cards/<id>/review/` | reviewer       | Review queue and decisions                                       |
+| `GET /api/users/`, `PATCH /api/users/<id>/`                 | admin          | Users and roles                                                  |
+| `POST /api/users/<id>/reset-password/`                      | admin          | Set a temporary password                                         |
+| `GET /api/faq/`, `GET /api/pages/<slug>/`                   | anyone         | FAQ entries and policy pages                                     |
+| `POST /api/feedback/`                                       | anyone         | Feedback, limited to 5 per hour                                  |
+| `GET /media/...`                                            | anyone         | Sign videos and posters (supports Range requests)                |
 
 ---
 
@@ -328,6 +328,7 @@ Sign in as a teacher or administrator and open **Manage content → Upload signs
   - Set `DJANGO_SECRET_KEY`, `DJANGO_ALLOWED_HOSTS` (including the Railway domain), `DJANGO_DB_ENGINE=mysql`, and the `DJANGO_DB_*` values from the MySQL service.
   - Each start applies migrations, and the first start adds the starter content.
 - **Offline school server (no internet):**
+
   1. Run `docker compose up` on one laptop.
   2. Add the laptop's local IP address to `DJANGO_ALLOWED_HOSTS` in `.env`.
   3. Connect the other devices to the same Wi-Fi or hotspot and open `http://<laptop-ip>:8080`.
@@ -338,13 +339,13 @@ Sign in as a teacher or administrator and open **Manage content → Upload signs
 
 ## Troubleshooting
 
-| Problem | Fix |
-| --- | --- |
+| Problem                                                                            | Fix                                                                                                                      |
+| ---------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------ |
 | `mysqlclient` fails to install (it's in `requirements.txt` even when using SQLite) | macOS: `brew install mysql pkg-config`. Ubuntu: `sudo apt install default-libmysqlclient-dev pkg-config build-essential` |
-| MOV upload refused: "This video could not be converted" | FFmpeg is missing. Install it, or use Docker |
-| A local `npm run preview` shows live data | The build used `.env.production`. Rebuild with `VITE_API_URL=http://127.0.0.1:8000 npm run build` |
-| "Bad Request (400)" when opening the app from another device | Add that hostname or IP address to `DJANGO_ALLOWED_HOSTS` |
-| Port 8080 already in use | Change `"8080:80"` in `docker-compose.yml`, for example to `"8081:80"` |
+| MOV upload refused: "This video could not be converted"                            | FFmpeg is missing. Install it, or use Docker                                                                             |
+| A local `npm run preview` shows live data                                          | The build used `.env.production`. Rebuild with `VITE_API_URL=http://127.0.0.1:8000 npm run build`                        |
+| "Bad Request (400)" when opening the app from another device                       | Add that hostname or IP address to `DJANGO_ALLOWED_HOSTS`                                                                |
+| Port 8080 already in use                                                           | Change `"8080:80"` in `docker-compose.yml`, for example to `"8081:80"`                                                   |
 
 ---
 
