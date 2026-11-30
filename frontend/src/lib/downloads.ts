@@ -8,10 +8,18 @@
  */
 import { API_CACHE, API_URL, apiFetch, OfflineError } from "./api";
 import { db } from "./db";
+import { hasRoomFor, NOT_ENOUGH_SPACE, type StorageEstimateKb } from "./storageSpace";
 import type { Card, DownloadRecord, Lesson } from "../types";
 
 export const MEDIA_CACHE = "ksl-media";
 export const DOWNLOADS_CHANGED = "ksl:downloads-changed";
+
+export class NotEnoughSpaceError extends Error {
+  constructor() {
+    super(NOT_ENOUGH_SPACE);
+    this.name = "NotEnoughSpaceError";
+  }
+}
 
 export function cacheSupported(): boolean {
   return typeof caches !== "undefined" && "serviceWorker" in navigator;
@@ -28,8 +36,11 @@ export async function downloadModule(
   onProgress: (done: number, total: number) => void,
 ): Promise<DownloadRecord> {
   if (!cacheSupported()) throw new Error("This browser can't save lessons for offline use.");
-  // Ask the browser not to clear our storage under pressure (best effort).
-  void navigator.storage?.persist?.().catch(() => undefined);
+  const sizeKb = lessons.reduce((sum, l) => sum + l.download_size_kb, 0);
+  if (!hasRoomFor(sizeKb, await storageUsed())) throw new NotEnoughSpaceError();
+  // First download on this device: ask the browser to keep saved lessons
+  // instead of clearing them when space runs low (best effort).
+  if ((await listDownloads()).size === 0) void navigator.storage?.persist?.().catch(() => undefined);
 
   const apiCache = await caches.open(API_CACHE);
   const mediaCache = await caches.open(MEDIA_CACHE);
@@ -94,7 +105,7 @@ export async function downloadModule(
     module,
     lessonIds: lessons.map((l) => l.id),
     urls,
-    sizeKb: lessons.reduce((sum, l) => sum + l.download_size_kb, 0),
+    sizeKb,
     downloadedAt: Date.now(),
   };
   await (await db()).put("downloads", record);
@@ -123,7 +134,7 @@ export async function verifyDownload(record: DownloadRecord): Promise<boolean> {
   return checks.every(Boolean);
 }
 
-export async function storageUsed(): Promise<{ usedKb: number; quotaKb: number } | null> {
+export async function storageUsed(): Promise<StorageEstimateKb | null> {
   const estimate = await navigator.storage?.estimate?.().catch(() => undefined);
   if (!estimate) return null;
   return {
