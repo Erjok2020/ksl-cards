@@ -798,12 +798,53 @@ class VideoCompressionTest(TestCase):
         self.assertTrue(os.path.exists(card.video.path))
         self.assertFalse(os.path.exists(old_path))
 
+    @unittest.skipUnless(shutil.which("ffmpeg") and shutil.which("ffprobe"), "needs ffmpeg")
+    def test_compressed_upload_records_both_sizes_and_keeps_only_the_small_file(self):
+        media = tempfile.mkdtemp()
+        original = recorded_clip("mov")
+        with self.settings(MEDIA_ROOT=media):
+            res = self.upload("ksl_goodbye.MOV", original, "video/quicktime")
+            card = KSLCard.objects.get(id=res.data["id"])
+            self.assertEqual(card.original_size_bytes, len(original))
+            self.assertEqual(card.size_bytes, card.video.size)
+            self.assertLess(card.size_bytes, card.original_size_bytes)
+            stored = os.listdir(os.path.join(media, "signs"))
+            self.assertEqual(stored, [os.path.basename(card.video.name)])
+        shutil.rmtree(media, ignore_errors=True)
+
+    @unittest.skipUnless(shutil.which("ffmpeg") and shutil.which("ffprobe"), "needs ffmpeg")
+    def test_original_upload_is_deleted_once_compressed(self):
+        from django.core.files.uploadedfile import TemporaryUploadedFile
+
+        from .views import save_card_video
+
+        data = recorded_clip("mov")
+        upload = TemporaryUploadedFile("ksl_goodbye.mov", "video/quicktime", len(data), None)
+        upload.write(data)
+        upload.flush()
+        path = upload.temporary_file_path()
+        card = KSLCard(lesson=self.lesson, english_word="Goodbye")
+        self.assertTrue(save_card_video(card, upload))
+        self.assertFalse(os.path.exists(path))
+        self.assertEqual(card.original_size_bytes, len(data))
+
     def test_video_that_cannot_be_compressed_is_kept_as_uploaded(self):
         res = self.upload("hello.mp4", b"\x00" * 4096, "video/mp4")
         self.assertEqual(res.status_code, 201)
         card = KSLCard.objects.get(id=res.data["id"])
         self.assertTrue(card.video.name.endswith("_hello.mp4"))
         self.assertEqual(card.video.size, 4096)
+        self.assertEqual((card.original_size_bytes, card.size_bytes), (4096, 4096))
+
+    def test_replacing_a_video_updates_both_sizes(self):
+        first = self.upload("hello.mp4", b"\x00" * 4096, "video/mp4")
+        new = SimpleUploadedFile("again.mp4", b"\x00" * 8192, content_type="video/mp4")
+        res = client_for(self.teacher).patch(
+            f"/api/manage/cards/{first.data['id']}/", {"video": new}, format="multipart"
+        )
+        self.assertEqual(res.status_code, 200)
+        card = KSLCard.objects.get(id=first.data["id"])
+        self.assertEqual((card.original_size_bytes, card.size_bytes), (8192, 8192))
 
     def test_unreadable_phone_format_is_refused(self):
         res = self.upload("broken.mov", b"\x00" * 4096, "video/quicktime")

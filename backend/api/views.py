@@ -32,8 +32,7 @@ from .video import compress_video
 APPROVED = KSLCard.ReviewStatus.APPROVED
 MAX_VIDEO_MB = 25
 VIDEO_TYPES = {"video/mp4", "video/webm", "video/quicktime"}
-# Formats every learner's browser can play as uploaded. Anything else (phone
-# .MOV recordings) is only usable once it has been converted to MP4.
+
 PLAYABLE_TYPES = {"video/mp4", "video/webm"}
 POSTER_TYPES = {"image/jpeg", "image/png", "image/webp"}
 
@@ -69,16 +68,29 @@ def file_url(request, f):
 
 def save_card_video(card, video):
     """Store an uploaded sign video on the card, compressed when possible.
-    Returns False when the file can be neither compressed nor played as it is."""
+    Returns False when the file can be neither compressed nor played as it is.
+    Once the compressed copy is saved, the uploaded original is deleted, so
+    the server only keeps the small file."""
     small = compress_video(video)
-    if small is not None:
-        stem = os.path.splitext(video.name)[0]
-        card.video.save(f"{uuid.uuid4().hex}_{stem}.mp4", small, save=False)
-        return True
-    if video.content_type not in PLAYABLE_TYPES:
+    if small is None and video.content_type not in PLAYABLE_TYPES:
         return False
-    card.video.save(f"{uuid.uuid4().hex}_{video.name}", video, save=False)
+    card.original_size_bytes = video.size
+    if small is None:
+        card.video.save(f"{uuid.uuid4().hex}_{video.name}", video, save=False)
+        return True
+    stem = os.path.splitext(video.name)[0]
+    card.video.save(f"{uuid.uuid4().hex}_{stem}.mp4", small, save=False)
+    discard_upload(video)
     return True
+
+
+def discard_upload(upload):
+    """Delete an uploaded file now instead of at the end of the request.
+    Large uploads wait in a temporary file on disk, small ones in memory."""
+    path = upload.temporary_file_path() if hasattr(upload, "temporary_file_path") else None
+    upload.close()
+    if path and os.path.exists(path):
+        os.remove(path)
 
 
 CANNOT_CONVERT = "This video could not be converted. Please upload it as an MP4 file."
@@ -188,13 +200,11 @@ def me(request):
     return Response(user_payload(request.user))
 
 
-# ---------- passwords ----------
-# The app stores no email or phone number (proposal Section 3.10), so there
-# is no "email me a link" reset. A signed-in user can change their password;
-# for a forgotten one, an administrator sets a temporary password in person.
+
+# The app stores no email or phone number 
 
 MIN_PASSWORD_LENGTH = 6
-# No look-alike characters (0/O, 1/l/I), so it is easy to read out and type.
+
 TEMP_PASSWORD_ALPHABET = "abcdefghjkmnpqrstuvwxyz23456789"
 
 
@@ -255,9 +265,7 @@ def lesson_cards(request, lesson_id):
         lesson = Lesson.objects.get(id=lesson_id)
     except Lesson.DoesNotExist:
         return error("Lesson not found.", status.HTTP_404_NOT_FOUND)
-    # Only signs approved by a Deaf KSL reviewer are published. Staff can
-    # preview the rest with ?include_pending=1; each card then carries its
-    # review status so the preview is never mistaken for published content.
+    # Only signs approved by a Deaf KSL reviewer are published. 
     staff = role_of(request.user) in (Role.TEACHER, Role.REVIEWER, Role.ADMIN)
     if staff and request.query_params.get("include_pending") == "1":
         cards = lesson.kslcard_set.exclude(review_status=KSLCard.ReviewStatus.REJECTED)

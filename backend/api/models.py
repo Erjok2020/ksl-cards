@@ -43,6 +43,11 @@ def stored_file_size(f):
         return bundled.stat().st_size if bundled else 0
 
 
+def to_kb(size):
+    """Bytes to whole kilobytes, never rounding a real file down to 0."""
+    return max(1, round(size / 1024)) if size else 0
+
+
 class Role(models.TextChoices):
     LEARNER = "learner", "Learner"
     TEACHER = "teacher", "Teacher"
@@ -126,6 +131,11 @@ class KSLCard(models.Model):
     poster = models.FileField(upload_to="posters/", blank=True, max_length=300)
     file_size_kb = models.PositiveIntegerField(default=0)
     poster_size_kb = models.PositiveIntegerField(default=0)
+    original_size_bytes = models.PositiveIntegerField(
+        default=0,
+        help_text="Size of the uploaded video before compression. 0 if it was not uploaded through the app.",
+    )
+    size_bytes = models.PositiveIntegerField(default=0, help_text="Size of the stored sign video.")
     review_status = models.CharField(
         max_length=20, choices=ReviewStatus.choices, default=ReviewStatus.PENDING
     )
@@ -143,9 +153,9 @@ class KSLCard(models.Model):
     created_at = models.DateTimeField(auto_now_add=True, null=True)
 
     def save(self, *args, **kwargs):
-        for field, size_field in (("video", "file_size_kb"), ("poster", "poster_size_kb")):
-            size = stored_file_size(getattr(self, field))
-            setattr(self, size_field, max(1, round(size / 1024)) if size else 0)
+        self.size_bytes = stored_file_size(self.video)
+        self.file_size_kb = to_kb(self.size_bytes)
+        self.poster_size_kb = to_kb(stored_file_size(self.poster))
         super().save(*args, **kwargs)
 
     def is_published(self):

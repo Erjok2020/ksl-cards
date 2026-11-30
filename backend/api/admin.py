@@ -42,7 +42,7 @@ class KSLCardAdmin(admin.ModelAdmin):
     list_filter = ("review_status", "is_sample", "lesson__module", "lesson")
     search_fields = ("english_word", "kiswahili", "context_sentence", "movement_description")
     # Review status changes only through a SignReview, which keeps the audit trail.
-    readonly_fields = ("review_status", "file_size_kb", "poster_size_kb")
+    readonly_fields = ("review_status", "file_size_kb", "poster_size_kb", "original_size_bytes", "size_bytes")
     inlines = [SignReviewInline]
 
 
