@@ -62,6 +62,13 @@ export interface ManagedLesson extends Lesson {
   total_cards: number;
 }
 
+export interface StorageSummary {
+  total_mb: number;
+  sign_count: number;
+  average_mb_per_sign: number;
+  largest_files: { card_id: number; english_word: string; lesson: string; file: string; size_mb: number }[];
+}
+
 export interface ProgressRecord {
   lesson_id: number;
   lesson: string;

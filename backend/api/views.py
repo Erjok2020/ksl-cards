@@ -480,6 +480,49 @@ def user_role(request, user_id):
     return Response(user_payload(user))
 
 
+# ---------- storage (admins) ----------
+
+BYTES_PER_MB = 1024 * 1024
+
+
+def to_mb(size_bytes):
+    return round(size_bytes / BYTES_PER_MB, 2)
+
+
+@api_view(["GET"])
+@permission_classes([IsAuthenticated, IsAdmin])
+def storage_summary(request):
+    """Server space used by sign videos. A file shared by several cards (the
+    bundled sample clips) is counted once; video links to other sites are
+    not stored here, so they are left out."""
+    cards = KSLCard.objects.exclude(video="").select_related("lesson").order_by("-size_bytes", "id")
+    files = {}
+    sign_count = 0
+    for card in cards:
+        if card.video.name.startswith(EXTERNAL_PREFIXES):
+            continue
+        sign_count += 1
+        files.setdefault(card.video.name, card)
+    total = sum(card.size_bytes for card in files.values())
+    return Response(
+        {
+            "total_mb": to_mb(total),
+            "sign_count": sign_count,
+            "average_mb_per_sign": to_mb(total / sign_count) if sign_count else 0,
+            "largest_files": [
+                {
+                    "card_id": card.id,
+                    "english_word": card.english_word,
+                    "lesson": card.lesson.title,
+                    "file": name,
+                    "size_mb": to_mb(card.size_bytes),
+                }
+                for name, card in list(files.items())[:5]
+            ],
+        }
+    )
+
+
 # ---------- progress (FR-04, NFR-02) ----------
 
 def apply_progress_event(user, event):

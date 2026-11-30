@@ -906,3 +906,64 @@ class SampleFilesAreKeptTest(TestCase):
         self.assertTrue(os.path.exists(path))
         client.delete(f"/api/manage/cards/{card_id}/")
         self.assertFalse(os.path.exists(path))
+
+
+@override_settings(MEDIA_ROOT=TEMP_MEDIA)
+class StorageSummaryTest(TestCase):
+    """Administrators can see how much server space sign videos use."""
+
+    MB = 1024 * 1024
+
+    def setUp(self):
+        self.admin = make_user("admin", Role.ADMIN)
+        self.lesson = Lesson.objects.create(title="Greetings", category="basics")
+
+    def card_with_video(self, word, size, shared_name=None):
+        from django.core.files.base import ContentFile
+
+        card = KSLCard(lesson=self.lesson, english_word=word)
+        if shared_name:
+            card.video.name = shared_name
+        else:
+            card.video.save(f"{uuid.uuid4().hex}.mp4", ContentFile(b"\x00" * size), save=False)
+        card.save()
+        return card
+
+    def summary(self):
+        res = client_for(self.admin).get("/api/manage/storage/")
+        self.assertEqual(res.status_code, 200)
+        return res.data
+
+    def test_totals_average_and_five_largest_files(self):
+        for i in range(1, 7):
+            self.card_with_video(f"Sign {i}", i * self.MB // 2)
+        data = self.summary()
+        self.assertEqual(data["total_mb"], 10.5)
+        self.assertEqual(data["sign_count"], 6)
+        self.assertEqual(data["average_mb_per_sign"], 1.75)
+        largest = data["largest_files"]
+        self.assertEqual([f["english_word"] for f in largest], ["Sign 6", "Sign 5", "Sign 4", "Sign 3", "Sign 2"])
+        self.assertEqual(largest[0]["size_mb"], 3.0)
+        self.assertEqual(largest[0]["lesson"], "Greetings")
+
+    def test_file_shared_by_two_signs_is_counted_once(self):
+        first = self.card_with_video("Hello", self.MB)
+        self.card_with_video("Hello again", 0, shared_name=first.video.name)
+        data = self.summary()
+        self.assertEqual(data["sign_count"], 2)
+        self.assertEqual(data["total_mb"], 1.0)
+        self.assertEqual(data["average_mb_per_sign"], 0.5)
+        self.assertEqual(len(data["largest_files"]), 1)
+
+    def test_cards_without_a_stored_video_are_left_out(self):
+        KSLCard.objects.create(lesson=self.lesson, english_word="No video")
+        KSLCard.objects.create(lesson=self.lesson, english_word="Link", video="https://example.org/sign.mp4")
+        self.assertEqual(
+            self.summary(), {"total_mb": 0, "sign_count": 0, "average_mb_per_sign": 0, "largest_files": []}
+        )
+
+    def test_only_administrators_can_see_storage(self):
+        for role in (Role.LEARNER, Role.TEACHER, Role.REVIEWER):
+            res = client_for(make_user(role.value, role)).get("/api/manage/storage/")
+            self.assertEqual(res.status_code, 403, role)
+        self.assertEqual(APIClient().get("/api/manage/storage/").status_code, 401)

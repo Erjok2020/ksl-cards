@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { FormEvent } from "react";
 import { formatSize, getJSON, sendForm, sendJSON } from "../lib/api";
-import type { Decision, ManagedCard, ManagedLesson, Role, User } from "../types";
+import type { Decision, ManagedCard, ManagedLesson, Role, StorageSummary, User } from "../types";
 
 /**
  * Content management (FR-06) with separate roles:
@@ -13,7 +13,7 @@ export default function Manage({ user }: { user: User }) {
   const tabs: { id: string; label: string }[] = [];
   if (user.role === "teacher" || user.role === "admin") tabs.push({ id: "upload", label: "Upload signs" });
   if (user.role === "reviewer") tabs.push({ id: "review", label: "Review queue" });
-  if (user.role === "admin") tabs.push({ id: "users", label: "Users & roles" });
+  if (user.role === "admin") tabs.push({ id: "users", label: "Users & roles" }, { id: "storage", label: "Storage" });
   const [tab, setTab] = useState(tabs[0]?.id);
 
   if (!tabs.length) return <p>Your account doesn't have content permissions.</p>;
@@ -41,6 +41,7 @@ export default function Manage({ user }: { user: User }) {
       {tab === "upload" && <UploadSection />}
       {tab === "review" && <ReviewSection />}
       {tab === "users" && <UsersSection me={user} />}
+      {tab === "storage" && <StorageSection />}
     </div>
   );
 }
@@ -527,6 +528,74 @@ function UsersSection({ me }: { me: User }) {
           </li>
         ))}
       </ul>
+    </div>
+  );
+}
+
+const megabytes = (mb: number) => `${mb.toFixed(2)} MB`;
+
+function StorageSection() {
+  const [summary, setSummary] = useState<StorageSummary | null>(null);
+  const [msg, setMsg] = useState({ text: "", error: false });
+
+  useEffect(() => {
+    let active = true;
+    getJSON<StorageSummary>("/api/manage/storage/")
+      .then((r) => active && setSummary(r.data))
+      .catch((e: Error) => active && setMsg({ text: e.message, error: true }));
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  return (
+    <div className="space-y-4">
+      <Message {...msg} />
+      <p className="text-sm text-muted">
+        Sign videos stored on the server. A sample clip shared by several signs is counted once.
+      </p>
+      {summary === null ? (
+        !msg.error && <p className="text-muted">Loading…</p>
+      ) : (
+        <>
+          <dl className="panel grid gap-4 p-5 sm:grid-cols-3">
+            <div>
+              <dt className="text-sm text-muted">Total</dt>
+              <dd className="text-h2">{megabytes(summary.total_mb)}</dd>
+            </div>
+            <div>
+              <dt className="text-sm text-muted">Signs with a video</dt>
+              <dd className="text-h2">{summary.sign_count}</dd>
+            </div>
+            <div>
+              <dt className="text-sm text-muted">Average per sign</dt>
+              <dd className="text-h2">{megabytes(summary.average_mb_per_sign)}</dd>
+            </div>
+          </dl>
+          <section className="panel" aria-labelledby="largest-files">
+            <h2 id="largest-files" className="border-b border-line px-5 py-3 text-h2">
+              Largest files
+            </h2>
+            {summary.largest_files.length === 0 ? (
+              <p className="px-5 py-4 text-muted">No sign videos are stored yet.</p>
+            ) : (
+              <ol className="divide-y divide-line">
+                {summary.largest_files.map((f) => (
+                  <li key={f.file} className="flex flex-wrap items-center gap-3 px-5 py-3">
+                    <div className="mr-auto min-w-0">
+                      <p className="font-semibold">{f.english_word}</p>
+                      <p className="break-all text-sm text-muted">
+                        {f.lesson} · {f.file}
+                      </p>
+                    </div>
+                    <span className="font-semibold">{megabytes(f.size_mb)}</span>
+                  </li>
+                ))}
+              </ol>
+            )}
+          </section>
+        </>
+      )}
     </div>
   );
 }
