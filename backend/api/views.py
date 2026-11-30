@@ -24,6 +24,7 @@ from .models import (
     Role,
     SignReview,
     UserProfile,
+    reviewed_by_reviewer,
     role_of,
 )
 from .permissions import IsAdmin, IsReviewer, IsTeacher
@@ -121,6 +122,7 @@ def card_payload(request, card, include_review=False):
         "poster_url": file_url(request, card.poster),
         "file_size_kb": card.file_size_kb + card.poster_size_kb,
         "is_sample": card.is_sample,
+        "provisional": card.shows_provisional_label(),
         "order": card.order,
     }
     if include_review:
@@ -154,7 +156,7 @@ def lesson_payload(lesson, card_count=None):
         "description": lesson.description,
         "sort_order": lesson.sort_order,
         "card_count": card_count if card_count is not None else lesson.approved_cards().count(),
-        "reviewed_count": lesson.approved_cards().filter(is_sample=False).count(),
+        "reviewed_count": lesson.reviewed_cards().count(),
         "download_size_kb": lesson.download_size_kb(),
     }
 
@@ -402,6 +404,7 @@ def manage_card_detail(request, card_id):
             remove_card_file(card, "video")
             card.video.name = new_video
             card.is_sample = False
+            card.provisional = False  # a new upload, no longer seed content
         if poster:
             remove_card_file(card, "poster")
             card.poster.save(f"{uuid.uuid4().hex}_{poster.name}", poster, save=False)
@@ -420,8 +423,12 @@ def manage_card_detail(request, card_id):
 @api_view(["GET"])
 @permission_classes([IsAuthenticated, IsReviewer])
 def pending_reviews(request):
+    # New uploads, plus provisional seed recordings that are already published
+    # but no Deaf KSL reviewer has checked yet. Placeholder sample clips are
+    # left out: they need replacing, not reviewing.
+    provisional = Q(provisional=True, is_sample=False, review_status=APPROVED) & ~reviewed_by_reviewer()
     cards = (
-        KSLCard.objects.filter(review_status=KSLCard.ReviewStatus.PENDING)
+        KSLCard.objects.filter(Q(review_status=KSLCard.ReviewStatus.PENDING) | provisional)
         .exclude(uploaded_by=request.user)
         .select_related("lesson", "uploaded_by")
         .prefetch_related("reviews")

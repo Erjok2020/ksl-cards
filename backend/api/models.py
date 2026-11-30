@@ -10,6 +10,7 @@ from pathlib import Path
 
 from django.conf import settings
 from django.db import models
+from django.db.models import Exists, OuterRef, Q
 from django.db.models.signals import post_save
 from django.dispatch import receiver
 
@@ -100,6 +101,11 @@ class Lesson(models.Model):
     def approved_cards(self):
         return self.kslcard_set.filter(review_status=KSLCard.ReviewStatus.APPROVED)
 
+    def reviewed_cards(self):
+        """Published real recordings checked by a Deaf KSL reviewer (see
+        KSLCard.is_reviewed)."""
+        return self.approved_cards().filter(is_sample=False).filter(Q(provisional=False) | reviewed_by_reviewer())
+
     def download_size_kb(self):
         return sum(c.file_size_kb + c.poster_size_kb for c in self.approved_cards())
 
@@ -142,6 +148,12 @@ class KSLCard(models.Model):
     # Placeholder clips that were never reviewed by a Deaf KSL reviewer.
     # The UI always labels these so they are never presented as official KSL.
     is_sample = models.BooleanField(default=False)
+    # Seed content (seed_lessons). Labelled provisional until a Deaf KSL
+    # reviewer has reviewed it, even though it is already published.
+    provisional = models.BooleanField(
+        default=False,
+        help_text="Seed content: labelled provisional until a Deaf KSL reviewer has reviewed it.",
+    )
     uploaded_by = models.ForeignKey(
         settings.AUTH_USER_MODEL,
         on_delete=models.SET_NULL,
@@ -161,10 +173,16 @@ class KSLCard(models.Model):
     def is_published(self):
         return self.review_status == self.ReviewStatus.APPROVED
 
+    def shows_provisional_label(self):
+        """Seed content keeps its provisional label until a SignReview by a
+        Deaf KSL reviewer exists for it."""
+        return self.provisional and not self.reviews.filter(reviewer__profile__role=Role.REVIEWER).exists()
+
     def is_reviewed(self):
         """True only for a real recording approved by a Deaf KSL reviewer.
-        Sample placeholder clips are visible but were never reviewed."""
-        return self.is_published() and not self.is_sample
+        Sample placeholder clips and provisional seed content are visible but
+        were never reviewed."""
+        return self.is_published() and not self.is_sample and not self.shows_provisional_label()
 
     def __str__(self):
         return f"{self.english_word} ({self.lesson.title})"
@@ -206,6 +224,11 @@ class SignReview(models.Model):
 
     class Meta:
         ordering = ["-reviewed_at"]
+
+
+def reviewed_by_reviewer():
+    """Query condition: the card has a SignReview by a Deaf KSL reviewer."""
+    return Exists(SignReview.objects.filter(card=OuterRef("pk"), reviewer__profile__role=Role.REVIEWER))
 
 
 class Progress(models.Model):

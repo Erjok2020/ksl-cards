@@ -967,3 +967,88 @@ class StorageSummaryTest(TestCase):
             res = client_for(make_user(role.value, role)).get("/api/manage/storage/")
             self.assertEqual(res.status_code, 403, role)
         self.assertEqual(APIClient().get("/api/manage/storage/").status_code, 401)
+
+
+@override_settings(MEDIA_ROOT=TEMP_MEDIA)
+class ProvisionalLabelTest(TestCase):
+    """Seed content is labelled provisional until a Deaf KSL reviewer reviews it."""
+
+    def setUp(self):
+        self.reviewer = make_user("reviewer", Role.REVIEWER)
+        self.admin = make_user("admin", Role.ADMIN)
+        self.teacher = make_user("teacher", Role.TEACHER)
+        self.learner = make_user("learner")
+        self.lesson = Lesson.objects.create(title="Greetings", category="basics")
+        self.card = KSLCard.objects.create(
+            lesson=self.lesson,
+            english_word="Hello",
+            video="samples/recordings/hello.mp4",
+            review_status="approved",
+            provisional=True,
+        )
+
+    def learner_card(self):
+        return client_for(self.learner).get(f"/api/lessons/{self.lesson.id}/cards/").data[0]
+
+    def reviewed_count(self):
+        return client_for(self.learner).get("/api/lessons/").data[0]["reviewed_count"]
+
+    def approve(self, card):
+        res = client_for(self.reviewer).post(f"/api/cards/{card.id}/review/", {"decision": "approved"}, format="json")
+        self.assertEqual(res.status_code, 200)
+
+    def test_seed_recording_is_provisional_until_a_reviewer_reviews_it(self):
+        card = self.learner_card()
+        self.assertTrue(card["provisional"])
+        self.assertFalse(card["reviewed"])
+        self.assertEqual(self.reviewed_count(), 0)
+        self.approve(self.card)
+        card = self.learner_card()
+        self.assertFalse(card["provisional"])
+        self.assertTrue(card["reviewed"])
+        self.assertEqual(self.reviewed_count(), 1)
+
+    def test_review_by_someone_who_is_not_a_reviewer_keeps_the_label(self):
+        SignReview.objects.create(card=self.card, reviewer=self.admin, decision="approved")
+        self.assertTrue(self.learner_card()["provisional"])
+        self.assertEqual(self.reviewed_count(), 0)
+
+    def test_reviewers_find_provisional_recordings_in_their_queue(self):
+        KSLCard.objects.create(
+            lesson=self.lesson, english_word="Two", video="samples/two.mp4",
+            review_status="approved", provisional=True, is_sample=True,
+        )
+        queue = client_for(self.reviewer).get("/api/reviews/pending/").data
+        # Placeholder sample clips are replaced, not reviewed, so only the recording is listed.
+        self.assertEqual([c["id"] for c in queue], [self.card.id])
+        self.approve(self.card)
+        self.assertEqual(client_for(self.reviewer).get("/api/reviews/pending/").data, [])
+
+    def test_teacher_uploads_are_not_provisional(self):
+        video = SimpleUploadedFile("hi.mp4", b"\x00" * 4096, content_type="video/mp4")
+        res = client_for(self.teacher).post(
+            "/api/manage/cards/",
+            {"lesson_id": self.lesson.id, "english_word": "Hi", "video": video},
+            format="multipart",
+        )
+        self.assertEqual(res.status_code, 201)
+        self.assertFalse(res.data["provisional"])
+
+    def test_replacing_a_seed_video_makes_it_a_normal_upload(self):
+        new = SimpleUploadedFile("mine.mp4", b"\x00" * 4096, content_type="video/mp4")
+        res = client_for(self.admin).patch(f"/api/manage/cards/{self.card.id}/", {"video": new}, format="multipart")
+        self.assertEqual(res.status_code, 200)
+        self.card.refresh_from_db()
+        self.assertFalse(self.card.provisional)
+        self.assertEqual(self.card.review_status, "pending")
+
+    def test_seed_lessons_marks_every_card_provisional(self):
+        from io import StringIO
+
+        KSLCard.objects.all().delete()
+        call_command("seed_lessons", stdout=StringIO())
+        self.assertEqual(KSLCard.objects.count(), 18)
+        self.assertFalse(KSLCard.objects.filter(provisional=False).exists())
+        recordings = KSLCard.objects.filter(is_sample=False)
+        self.assertTrue(recordings.exists())
+        self.assertFalse(any(card.is_reviewed() for card in recordings))

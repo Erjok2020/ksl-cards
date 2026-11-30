@@ -40,6 +40,8 @@ export interface Card {
   poster_url: string;
   file_size_kb: number;
   is_sample: boolean;
+  /** Seed content that no Deaf KSL reviewer has reviewed yet. */
+  provisional: boolean;
   order: number;
 }
 

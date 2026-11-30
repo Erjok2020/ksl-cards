@@ -11,6 +11,10 @@ with recordings approved by a Deaf KSL reviewer before any evaluation
 Signs that have a recording in media/samples/recordings/ use it instead of
 the placeholder: those cards are real recordings, not samples.
 
+Every card created here is also marked provisional: the app labels it
+"Provisional – not yet reviewed by a Deaf KSL user" until a Deaf KSL reviewer
+has reviewed it.
+
 The command is safe to run more than once. It never overwrites a card that
 already has a real (non-sample) video.
 """
@@ -150,6 +154,7 @@ def add_recordings():
             if not card.poster or is_placeholder_poster(card.poster.name):
                 card.poster.name = recording_poster(name) or f"samples/{slug(word)}.jpg"
             card.is_sample = False
+            card.provisional = True
             card.review_status = KSLCard.ReviewStatus.APPROVED
             card.save()
             changed += 1
@@ -237,6 +242,7 @@ class Command(BaseCommand):
                 if not card.poster or card.poster.name.startswith("samples/"):
                     card.poster.name = f"samples/{slug(word)}.jpg"
                 card.is_sample = True
+                card.provisional = True
                 card.review_status = KSLCard.ReviewStatus.APPROVED
                 card.order = order
                 card.save()

@@ -207,6 +207,8 @@ function Signs({ user, lesson, module, cards }: { user: User; lesson: Lesson; mo
               <Icon name="shield" size={16} />
               Reviewed by a Deaf KSL reviewer
             </span>
+          ) : card.provisional && !card.is_sample ? (
+            <Chip tone="neutral">Provisional – not yet reviewed by a Deaf KSL user</Chip>
           ) : (
             <Chip tone="danger">Sample clip, not a reviewed KSL sign</Chip>
           )}

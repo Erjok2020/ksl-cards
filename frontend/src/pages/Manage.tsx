@@ -292,6 +292,7 @@ function UploadSection() {
                     {c.english_word}
                     {c.kiswahili && <span className="font-normal text-muted" lang="sw"> · {c.kiswahili}</span>}{" "}
                     {c.is_sample && <span className="badge bg-sand text-ink">Sample</span>}
+                    {c.provisional && !c.is_sample && <span className="badge bg-sand text-ink">Provisional</span>}
                   </p>
                   <p className="text-sm text-muted">
                     {c.lesson_title} · {formatSize(c.file_size_kb)}
@@ -398,6 +399,12 @@ function ReviewItem({ card, onDecide }: { card: ManagedCard; onDecide: (c: Manag
             {card.lesson_title} · uploaded by {card.uploaded_by ?? "unknown"}
           </p>
         </div>
+        {card.provisional && (
+          <p className="text-sm">
+            Provisional starter sign: learners already see it, labelled “Provisional – not yet reviewed by a Deaf KSL
+            user”, until you review it.
+          </p>
+        )}
         {card.context_sentence && <p>“{card.context_sentence}”</p>}
         {card.movement_description && <p className="text-sm text-muted">{card.movement_description}</p>}
         {card.last_review && (
