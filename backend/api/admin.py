@@ -38,11 +38,20 @@ class SignReviewInline(admin.TabularInline):
 
 @admin.register(KSLCard)
 class KSLCardAdmin(admin.ModelAdmin):
-    list_display = ("english_word", "lesson", "review_status", "is_sample", "file_size_kb", "uploaded_by")
-    list_filter = ("review_status", "is_sample", "lesson__module", "lesson")
+    list_display = ("english_word", "lesson", "review_status", "is_sample", "provisional", "file_size_kb", "uploaded_by")
+    list_filter = ("review_status", "is_sample", "provisional", "lesson__module", "lesson")
     search_fields = ("english_word", "kiswahili", "context_sentence", "movement_description")
-    # Review status changes only through a SignReview, which keeps the audit trail.
-    readonly_fields = ("review_status", "file_size_kb", "poster_size_kb")
+    # Review status changes only through a SignReview, which keeps the audit
+    # trail. The provisional label likewise clears only when a Deaf KSL
+    # reviewer reviews the sign, so it can't be unticked here.
+    readonly_fields = (
+        "review_status",
+        "provisional",
+        "file_size_kb",
+        "poster_size_kb",
+        "original_size_bytes",
+        "size_bytes",
+    )
     inlines = [SignReviewInline]
 
 

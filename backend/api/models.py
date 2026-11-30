@@ -10,6 +10,7 @@ from pathlib import Path
 
 from django.conf import settings
 from django.db import models
+from django.db.models import Exists, OuterRef, Q
 from django.db.models.signals import post_save
 from django.dispatch import receiver
 
@@ -41,6 +42,11 @@ def stored_file_size(f):
     except Exception:
         bundled = bundled_sample_path(name)
         return bundled.stat().st_size if bundled else 0
+
+
+def to_kb(size):
+    """Bytes to whole kilobytes, never rounding a real file down to 0."""
+    return max(1, round(size / 1024)) if size else 0
 
 
 class Role(models.TextChoices):
@@ -95,6 +101,11 @@ class Lesson(models.Model):
     def approved_cards(self):
         return self.kslcard_set.filter(review_status=KSLCard.ReviewStatus.APPROVED)
 
+    def reviewed_cards(self):
+        """Published real recordings checked by a Deaf KSL reviewer (see
+        KSLCard.is_reviewed)."""
+        return self.approved_cards().filter(is_sample=False).filter(Q(provisional=False) | reviewed_by_reviewer())
+
     def download_size_kb(self):
         return sum(c.file_size_kb + c.poster_size_kb for c in self.approved_cards())
 
@@ -126,12 +137,23 @@ class KSLCard(models.Model):
     poster = models.FileField(upload_to="posters/", blank=True, max_length=300)
     file_size_kb = models.PositiveIntegerField(default=0)
     poster_size_kb = models.PositiveIntegerField(default=0)
+    original_size_bytes = models.PositiveIntegerField(
+        default=0,
+        help_text="Size of the uploaded video before compression. 0 if it was not uploaded through the app.",
+    )
+    size_bytes = models.PositiveIntegerField(default=0, help_text="Size of the stored sign video.")
     review_status = models.CharField(
         max_length=20, choices=ReviewStatus.choices, default=ReviewStatus.PENDING
     )
     # Placeholder clips that were never reviewed by a Deaf KSL reviewer.
     # The UI always labels these so they are never presented as official KSL.
     is_sample = models.BooleanField(default=False)
+    # Seed content (seed_lessons). Labelled provisional until a Deaf KSL
+    # reviewer has reviewed it, even though it is already published.
+    provisional = models.BooleanField(
+        default=False,
+        help_text="Seed content: labelled provisional until a Deaf KSL reviewer has reviewed it.",
+    )
     uploaded_by = models.ForeignKey(
         settings.AUTH_USER_MODEL,
         on_delete=models.SET_NULL,
@@ -143,18 +165,24 @@ class KSLCard(models.Model):
     created_at = models.DateTimeField(auto_now_add=True, null=True)
 
     def save(self, *args, **kwargs):
-        for field, size_field in (("video", "file_size_kb"), ("poster", "poster_size_kb")):
-            size = stored_file_size(getattr(self, field))
-            setattr(self, size_field, max(1, round(size / 1024)) if size else 0)
+        self.size_bytes = stored_file_size(self.video)
+        self.file_size_kb = to_kb(self.size_bytes)
+        self.poster_size_kb = to_kb(stored_file_size(self.poster))
         super().save(*args, **kwargs)
 
     def is_published(self):
         return self.review_status == self.ReviewStatus.APPROVED
 
+    def shows_provisional_label(self):
+        """Seed content keeps its provisional label until a SignReview by a
+        Deaf KSL reviewer exists for it."""
+        return self.provisional and not self.reviews.filter(reviewer__profile__role=Role.REVIEWER).exists()
+
     def is_reviewed(self):
         """True only for a real recording approved by a Deaf KSL reviewer.
-        Sample placeholder clips are visible but were never reviewed."""
-        return self.is_published() and not self.is_sample
+        Sample placeholder clips and provisional seed content are visible but
+        were never reviewed."""
+        return self.is_published() and not self.is_sample and not self.shows_provisional_label()
 
     def __str__(self):
         return f"{self.english_word} ({self.lesson.title})"
@@ -196,6 +224,11 @@ class SignReview(models.Model):
 
     class Meta:
         ordering = ["-reviewed_at"]
+
+
+def reviewed_by_reviewer():
+    """Query condition: the card has a SignReview by a Deaf KSL reviewer."""
+    return Exists(SignReview.objects.filter(card=OuterRef("pk"), reviewer__profile__role=Role.REVIEWER))
 
 
 class Progress(models.Model):

@@ -40,6 +40,8 @@ export interface Card {
   poster_url: string;
   file_size_kb: number;
   is_sample: boolean;
+  /** Seed content that no Deaf KSL reviewer has reviewed yet. */
+  provisional: boolean;
   order: number;
 }
 
@@ -60,6 +62,13 @@ export interface ManagedCard extends Card {
 
 export interface ManagedLesson extends Lesson {
   total_cards: number;
+}
+
+export interface StorageSummary {
+  total_mb: number;
+  sign_count: number;
+  average_mb_per_sign: number;
+  largest_files: { card_id: number; english_word: string; lesson: string; file: string; size_mb: number }[];
 }
 
 export interface ProgressRecord {

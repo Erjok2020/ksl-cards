@@ -4,8 +4,9 @@ import Button, { ButtonLink } from "../components/ui/Button";
 import Link from "../components/ui/Link";
 import { Card, EmptyState, ErrorMessage, Notice, Skeleton } from "../components/ui/primitives";
 import { formatSize, OfflineError } from "../lib/api";
-import { cacheSupported, downloadModule } from "../lib/downloads";
+import { cacheSupported, downloadModule, NotEnoughSpaceError } from "../lib/downloads";
 import { useOnline } from "../lib/hooks";
+import { freeKb } from "../lib/storageSpace";
 import type { Course } from "../lib/useCourse";
 import { usePageMeta } from "../lib/usePageMeta";
 
@@ -40,7 +41,9 @@ export default function Downloads({ course }: { course: Course }) {
         message:
           err instanceof OfflineError
             ? "The connection dropped. Modules that finished are saved; the rest were not."
-            : "A download failed. Modules that finished are saved.",
+            : err instanceof NotEnoughSpaceError
+              ? `${err.message}. Modules that finished are saved.`
+              : "A download failed. Modules that finished are saved.",
       });
     }
   }
@@ -138,8 +141,21 @@ export default function Downloads({ course }: { course: Course }) {
             <p className="mt-1.5 text-label text-muted">
               {saved.length} of {course.modules.length} modules saved
               {saved.length > 0 ? ` (${formatSize(course.totals.savedKb)} of sign videos)` : ""}.
-              {course.storage ? ` KSL Cards uses ${formatSize(course.storage.usedKb)} in total in this browser.` : ""}
             </p>
+            {course.storage?.quotaKb ? (
+              <dl className="mt-3 grid grid-cols-2 gap-3">
+                <div>
+                  <dt className="text-cap text-muted">Used by KSL Cards</dt>
+                  <dd className="text-h3">{formatSize(course.storage.usedKb)}</dd>
+                </div>
+                <div>
+                  <dt className="text-cap text-muted">Available for downloads</dt>
+                  <dd className="text-h3">{formatSize(freeKb(course.storage))}</dd>
+                </div>
+              </dl>
+            ) : (
+              <p className="mt-1.5 text-label text-muted">This browser doesn't report how much space is left.</p>
+            )}
             {storageIsLow(course.storage) && (
               <div className="mt-3">
                 <ErrorMessage title="This device is running low on space">

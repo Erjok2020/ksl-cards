@@ -23,7 +23,7 @@ function reviewLine(course: Course): { text: string; reviewed: boolean } {
   if (reviewedSigns > 0) {
     return { text: `${reviewedSigns} of ${signs} signs reviewed by a Deaf KSL reviewer`, reviewed: true };
   }
-  return { text: "Sample clips: not yet reviewed", reviewed: false };
+  return { text: "Provisional – not yet reviewed by a Deaf KSL user", reviewed: false };
 }
 
 /* ---------- Banner (forest) ---------- */
@@ -45,7 +45,7 @@ export function CourseBanner({ course, pendingSync }: { course: Course; pendingS
           <p className="mt-2 max-w-[600px] text-[17px] leading-[26px] text-on-forest">
             {review.reviewed && totals.reviewedSigns === totals.signs
               ? "Everyday Kenyan Sign Language for school and home. Every sign is recorded by a Deaf signer and checked by a Deaf KSL reviewer."
-              : "Everyday Kenyan Sign Language for school and home. Signs marked as sample clips are placeholders until a Deaf KSL reviewer approves a real recording."}
+              : "Everyday Kenyan Sign Language for school and home. Signs marked provisional have not yet been reviewed by a Deaf KSL user, and sample clips are placeholders until a real recording is approved."}
           </p>
           {course.status === "ready" && (
             <div className="mt-3.5 flex flex-wrap gap-x-5 gap-y-2 text-label text-on-forest-muted">

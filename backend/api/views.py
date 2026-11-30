@@ -24,6 +24,7 @@ from .models import (
     Role,
     SignReview,
     UserProfile,
+    reviewed_by_reviewer,
     role_of,
 )
 from .permissions import IsAdmin, IsReviewer, IsTeacher
@@ -32,8 +33,7 @@ from .video import compress_video
 APPROVED = KSLCard.ReviewStatus.APPROVED
 MAX_VIDEO_MB = 25
 VIDEO_TYPES = {"video/mp4", "video/webm", "video/quicktime"}
-# Formats every learner's browser can play as uploaded. Anything else (phone
-# .MOV recordings) is only usable once it has been converted to MP4.
+
 PLAYABLE_TYPES = {"video/mp4", "video/webm"}
 POSTER_TYPES = {"image/jpeg", "image/png", "image/webp"}
 
@@ -69,16 +69,29 @@ def file_url(request, f):
 
 def save_card_video(card, video):
     """Store an uploaded sign video on the card, compressed when possible.
-    Returns False when the file can be neither compressed nor played as it is."""
+    Returns False when the file can be neither compressed nor played as it is.
+    Once the compressed copy is saved, the uploaded original is deleted, so
+    the server only keeps the small file."""
     small = compress_video(video)
-    if small is not None:
-        stem = os.path.splitext(video.name)[0]
-        card.video.save(f"{uuid.uuid4().hex}_{stem}.mp4", small, save=False)
-        return True
-    if video.content_type not in PLAYABLE_TYPES:
+    if small is None and video.content_type not in PLAYABLE_TYPES:
         return False
-    card.video.save(f"{uuid.uuid4().hex}_{video.name}", video, save=False)
+    card.original_size_bytes = video.size
+    if small is None:
+        card.video.save(f"{uuid.uuid4().hex}_{video.name}", video, save=False)
+        return True
+    stem = os.path.splitext(video.name)[0]
+    card.video.save(f"{uuid.uuid4().hex}_{stem}.mp4", small, save=False)
+    discard_upload(video)
     return True
+
+
+def discard_upload(upload):
+    """Delete an uploaded file now instead of at the end of the request.
+    Large uploads wait in a temporary file on disk, small ones in memory."""
+    path = upload.temporary_file_path() if hasattr(upload, "temporary_file_path") else None
+    upload.close()
+    if path and os.path.exists(path):
+        os.remove(path)
 
 
 CANNOT_CONVERT = "This video could not be converted. Please upload it as an MP4 file."
@@ -109,6 +122,7 @@ def card_payload(request, card, include_review=False):
         "poster_url": file_url(request, card.poster),
         "file_size_kb": card.file_size_kb + card.poster_size_kb,
         "is_sample": card.is_sample,
+        "provisional": card.shows_provisional_label(),
         "order": card.order,
     }
     if include_review:
@@ -142,7 +156,7 @@ def lesson_payload(lesson, card_count=None):
         "description": lesson.description,
         "sort_order": lesson.sort_order,
         "card_count": card_count if card_count is not None else lesson.approved_cards().count(),
-        "reviewed_count": lesson.approved_cards().filter(is_sample=False).count(),
+        "reviewed_count": lesson.reviewed_cards().count(),
         "download_size_kb": lesson.download_size_kb(),
     }
 
@@ -188,13 +202,11 @@ def me(request):
     return Response(user_payload(request.user))
 
 
-# ---------- passwords ----------
-# The app stores no email or phone number (proposal Section 3.10), so there
-# is no "email me a link" reset. A signed-in user can change their password;
-# for a forgotten one, an administrator sets a temporary password in person.
+
+# The app stores no email or phone number 
 
 MIN_PASSWORD_LENGTH = 6
-# No look-alike characters (0/O, 1/l/I), so it is easy to read out and type.
+
 TEMP_PASSWORD_ALPHABET = "abcdefghjkmnpqrstuvwxyz23456789"
 
 
@@ -255,9 +267,7 @@ def lesson_cards(request, lesson_id):
         lesson = Lesson.objects.get(id=lesson_id)
     except Lesson.DoesNotExist:
         return error("Lesson not found.", status.HTTP_404_NOT_FOUND)
-    # Only signs approved by a Deaf KSL reviewer are published. Staff can
-    # preview the rest with ?include_pending=1; each card then carries its
-    # review status so the preview is never mistaken for published content.
+    # Only signs approved by a Deaf KSL reviewer are published. 
     staff = role_of(request.user) in (Role.TEACHER, Role.REVIEWER, Role.ADMIN)
     if staff and request.query_params.get("include_pending") == "1":
         cards = lesson.kslcard_set.exclude(review_status=KSLCard.ReviewStatus.REJECTED)
@@ -394,6 +404,7 @@ def manage_card_detail(request, card_id):
             remove_card_file(card, "video")
             card.video.name = new_video
             card.is_sample = False
+            card.provisional = False  # a new upload, no longer seed content
         if poster:
             remove_card_file(card, "poster")
             card.poster.save(f"{uuid.uuid4().hex}_{poster.name}", poster, save=False)
@@ -412,8 +423,12 @@ def manage_card_detail(request, card_id):
 @api_view(["GET"])
 @permission_classes([IsAuthenticated, IsReviewer])
 def pending_reviews(request):
+    # New uploads, plus provisional seed recordings that are already published
+    # but no Deaf KSL reviewer has checked yet. Placeholder sample clips are
+    # left out: they need replacing, not reviewing.
+    provisional = Q(provisional=True, is_sample=False, review_status=APPROVED) & ~reviewed_by_reviewer()
     cards = (
-        KSLCard.objects.filter(review_status=KSLCard.ReviewStatus.PENDING)
+        KSLCard.objects.filter(Q(review_status=KSLCard.ReviewStatus.PENDING) | provisional)
         .exclude(uploaded_by=request.user)
         .select_related("lesson", "uploaded_by")
         .prefetch_related("reviews")
@@ -470,6 +485,49 @@ def user_role(request, user_id):
     profile.role = role
     profile.save()
     return Response(user_payload(user))
+
+
+# ---------- storage (admins) ----------
+
+BYTES_PER_MB = 1024 * 1024
+
+
+def to_mb(size_bytes):
+    return round(size_bytes / BYTES_PER_MB, 2)
+
+
+@api_view(["GET"])
+@permission_classes([IsAuthenticated, IsAdmin])
+def storage_summary(request):
+    """Server space used by sign videos. A file shared by several cards (the
+    bundled sample clips) is counted once; video links to other sites are
+    not stored here, so they are left out."""
+    cards = KSLCard.objects.exclude(video="").select_related("lesson").order_by("-size_bytes", "id")
+    files = {}
+    sign_count = 0
+    for card in cards:
+        if card.video.name.startswith(EXTERNAL_PREFIXES):
+            continue
+        sign_count += 1
+        files.setdefault(card.video.name, card)
+    total = sum(card.size_bytes for card in files.values())
+    return Response(
+        {
+            "total_mb": to_mb(total),
+            "sign_count": sign_count,
+            "average_mb_per_sign": to_mb(total / sign_count) if sign_count else 0,
+            "largest_files": [
+                {
+                    "card_id": card.id,
+                    "english_word": card.english_word,
+                    "lesson": card.lesson.title,
+                    "file": name,
+                    "size_mb": to_mb(card.size_bytes),
+                }
+                for name, card in list(files.items())[:5]
+            ],
+        }
+    )
 
 
 # ---------- progress (FR-04, NFR-02) ----------

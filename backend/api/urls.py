@@ -19,6 +19,7 @@ urlpatterns = [
     path("api/manage/lessons/", views.manage_lessons, name="manage-lessons"),
     path("api/manage/cards/", views.manage_cards, name="manage-cards"),
     path("api/manage/cards/<int:card_id>/", views.manage_card_detail, name="manage-card-detail"),
+    path("api/manage/storage/", views.storage_summary, name="manage-storage"),
     # Sign review (Deaf KSL reviewers)
     path("api/reviews/pending/", views.pending_reviews, name="pending-reviews"),
     path("api/cards/<int:card_id>/review/", views.review_card, name="review-card"),

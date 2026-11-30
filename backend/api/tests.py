@@ -798,12 +798,53 @@ class VideoCompressionTest(TestCase):
         self.assertTrue(os.path.exists(card.video.path))
         self.assertFalse(os.path.exists(old_path))
 
+    @unittest.skipUnless(shutil.which("ffmpeg") and shutil.which("ffprobe"), "needs ffmpeg")
+    def test_compressed_upload_records_both_sizes_and_keeps_only_the_small_file(self):
+        media = tempfile.mkdtemp()
+        original = recorded_clip("mov")
+        with self.settings(MEDIA_ROOT=media):
+            res = self.upload("ksl_goodbye.MOV", original, "video/quicktime")
+            card = KSLCard.objects.get(id=res.data["id"])
+            self.assertEqual(card.original_size_bytes, len(original))
+            self.assertEqual(card.size_bytes, card.video.size)
+            self.assertLess(card.size_bytes, card.original_size_bytes)
+            stored = os.listdir(os.path.join(media, "signs"))
+            self.assertEqual(stored, [os.path.basename(card.video.name)])
+        shutil.rmtree(media, ignore_errors=True)
+
+    @unittest.skipUnless(shutil.which("ffmpeg") and shutil.which("ffprobe"), "needs ffmpeg")
+    def test_original_upload_is_deleted_once_compressed(self):
+        from django.core.files.uploadedfile import TemporaryUploadedFile
+
+        from .views import save_card_video
+
+        data = recorded_clip("mov")
+        upload = TemporaryUploadedFile("ksl_goodbye.mov", "video/quicktime", len(data), None)
+        upload.write(data)
+        upload.flush()
+        path = upload.temporary_file_path()
+        card = KSLCard(lesson=self.lesson, english_word="Goodbye")
+        self.assertTrue(save_card_video(card, upload))
+        self.assertFalse(os.path.exists(path))
+        self.assertEqual(card.original_size_bytes, len(data))
+
     def test_video_that_cannot_be_compressed_is_kept_as_uploaded(self):
         res = self.upload("hello.mp4", b"\x00" * 4096, "video/mp4")
         self.assertEqual(res.status_code, 201)
         card = KSLCard.objects.get(id=res.data["id"])
         self.assertTrue(card.video.name.endswith("_hello.mp4"))
         self.assertEqual(card.video.size, 4096)
+        self.assertEqual((card.original_size_bytes, card.size_bytes), (4096, 4096))
+
+    def test_replacing_a_video_updates_both_sizes(self):
+        first = self.upload("hello.mp4", b"\x00" * 4096, "video/mp4")
+        new = SimpleUploadedFile("again.mp4", b"\x00" * 8192, content_type="video/mp4")
+        res = client_for(self.teacher).patch(
+            f"/api/manage/cards/{first.data['id']}/", {"video": new}, format="multipart"
+        )
+        self.assertEqual(res.status_code, 200)
+        card = KSLCard.objects.get(id=first.data["id"])
+        self.assertEqual((card.original_size_bytes, card.size_bytes), (8192, 8192))
 
     def test_unreadable_phone_format_is_refused(self):
         res = self.upload("broken.mov", b"\x00" * 4096, "video/quicktime")
@@ -865,3 +906,149 @@ class SampleFilesAreKeptTest(TestCase):
         self.assertTrue(os.path.exists(path))
         client.delete(f"/api/manage/cards/{card_id}/")
         self.assertFalse(os.path.exists(path))
+
+
+@override_settings(MEDIA_ROOT=TEMP_MEDIA)
+class StorageSummaryTest(TestCase):
+    """Administrators can see how much server space sign videos use."""
+
+    MB = 1024 * 1024
+
+    def setUp(self):
+        self.admin = make_user("admin", Role.ADMIN)
+        self.lesson = Lesson.objects.create(title="Greetings", category="basics")
+
+    def card_with_video(self, word, size, shared_name=None):
+        from django.core.files.base import ContentFile
+
+        card = KSLCard(lesson=self.lesson, english_word=word)
+        if shared_name:
+            card.video.name = shared_name
+        else:
+            card.video.save(f"{uuid.uuid4().hex}.mp4", ContentFile(b"\x00" * size), save=False)
+        card.save()
+        return card
+
+    def summary(self):
+        res = client_for(self.admin).get("/api/manage/storage/")
+        self.assertEqual(res.status_code, 200)
+        return res.data
+
+    def test_totals_average_and_five_largest_files(self):
+        for i in range(1, 7):
+            self.card_with_video(f"Sign {i}", i * self.MB // 2)
+        data = self.summary()
+        self.assertEqual(data["total_mb"], 10.5)
+        self.assertEqual(data["sign_count"], 6)
+        self.assertEqual(data["average_mb_per_sign"], 1.75)
+        largest = data["largest_files"]
+        self.assertEqual([f["english_word"] for f in largest], ["Sign 6", "Sign 5", "Sign 4", "Sign 3", "Sign 2"])
+        self.assertEqual(largest[0]["size_mb"], 3.0)
+        self.assertEqual(largest[0]["lesson"], "Greetings")
+
+    def test_file_shared_by_two_signs_is_counted_once(self):
+        first = self.card_with_video("Hello", self.MB)
+        self.card_with_video("Hello again", 0, shared_name=first.video.name)
+        data = self.summary()
+        self.assertEqual(data["sign_count"], 2)
+        self.assertEqual(data["total_mb"], 1.0)
+        self.assertEqual(data["average_mb_per_sign"], 0.5)
+        self.assertEqual(len(data["largest_files"]), 1)
+
+    def test_cards_without_a_stored_video_are_left_out(self):
+        KSLCard.objects.create(lesson=self.lesson, english_word="No video")
+        KSLCard.objects.create(lesson=self.lesson, english_word="Link", video="https://example.org/sign.mp4")
+        self.assertEqual(
+            self.summary(), {"total_mb": 0, "sign_count": 0, "average_mb_per_sign": 0, "largest_files": []}
+        )
+
+    def test_only_administrators_can_see_storage(self):
+        for role in (Role.LEARNER, Role.TEACHER, Role.REVIEWER):
+            res = client_for(make_user(role.value, role)).get("/api/manage/storage/")
+            self.assertEqual(res.status_code, 403, role)
+        self.assertEqual(APIClient().get("/api/manage/storage/").status_code, 401)
+
+
+@override_settings(MEDIA_ROOT=TEMP_MEDIA)
+class ProvisionalLabelTest(TestCase):
+    """Seed content is labelled provisional until a Deaf KSL reviewer reviews it."""
+
+    def setUp(self):
+        self.reviewer = make_user("reviewer", Role.REVIEWER)
+        self.admin = make_user("admin", Role.ADMIN)
+        self.teacher = make_user("teacher", Role.TEACHER)
+        self.learner = make_user("learner")
+        self.lesson = Lesson.objects.create(title="Greetings", category="basics")
+        self.card = KSLCard.objects.create(
+            lesson=self.lesson,
+            english_word="Hello",
+            video="samples/recordings/hello.mp4",
+            review_status="approved",
+            provisional=True,
+        )
+
+    def learner_card(self):
+        return client_for(self.learner).get(f"/api/lessons/{self.lesson.id}/cards/").data[0]
+
+    def reviewed_count(self):
+        return client_for(self.learner).get("/api/lessons/").data[0]["reviewed_count"]
+
+    def approve(self, card):
+        res = client_for(self.reviewer).post(f"/api/cards/{card.id}/review/", {"decision": "approved"}, format="json")
+        self.assertEqual(res.status_code, 200)
+
+    def test_seed_recording_is_provisional_until_a_reviewer_reviews_it(self):
+        card = self.learner_card()
+        self.assertTrue(card["provisional"])
+        self.assertFalse(card["reviewed"])
+        self.assertEqual(self.reviewed_count(), 0)
+        self.approve(self.card)
+        card = self.learner_card()
+        self.assertFalse(card["provisional"])
+        self.assertTrue(card["reviewed"])
+        self.assertEqual(self.reviewed_count(), 1)
+
+    def test_review_by_someone_who_is_not_a_reviewer_keeps_the_label(self):
+        SignReview.objects.create(card=self.card, reviewer=self.admin, decision="approved")
+        self.assertTrue(self.learner_card()["provisional"])
+        self.assertEqual(self.reviewed_count(), 0)
+
+    def test_reviewers_find_provisional_recordings_in_their_queue(self):
+        KSLCard.objects.create(
+            lesson=self.lesson, english_word="Two", video="samples/two.mp4",
+            review_status="approved", provisional=True, is_sample=True,
+        )
+        queue = client_for(self.reviewer).get("/api/reviews/pending/").data
+        # Placeholder sample clips are replaced, not reviewed, so only the recording is listed.
+        self.assertEqual([c["id"] for c in queue], [self.card.id])
+        self.approve(self.card)
+        self.assertEqual(client_for(self.reviewer).get("/api/reviews/pending/").data, [])
+
+    def test_teacher_uploads_are_not_provisional(self):
+        video = SimpleUploadedFile("hi.mp4", b"\x00" * 4096, content_type="video/mp4")
+        res = client_for(self.teacher).post(
+            "/api/manage/cards/",
+            {"lesson_id": self.lesson.id, "english_word": "Hi", "video": video},
+            format="multipart",
+        )
+        self.assertEqual(res.status_code, 201)
+        self.assertFalse(res.data["provisional"])
+
+    def test_replacing_a_seed_video_makes_it_a_normal_upload(self):
+        new = SimpleUploadedFile("mine.mp4", b"\x00" * 4096, content_type="video/mp4")
+        res = client_for(self.admin).patch(f"/api/manage/cards/{self.card.id}/", {"video": new}, format="multipart")
+        self.assertEqual(res.status_code, 200)
+        self.card.refresh_from_db()
+        self.assertFalse(self.card.provisional)
+        self.assertEqual(self.card.review_status, "pending")
+
+    def test_seed_lessons_marks_every_card_provisional(self):
+        from io import StringIO
+
+        KSLCard.objects.all().delete()
+        call_command("seed_lessons", stdout=StringIO())
+        self.assertEqual(KSLCard.objects.count(), 18)
+        self.assertFalse(KSLCard.objects.filter(provisional=False).exists())
+        recordings = KSLCard.objects.filter(is_sample=False)
+        self.assertTrue(recordings.exists())
+        self.assertFalse(any(card.is_reviewed() for card in recordings))
